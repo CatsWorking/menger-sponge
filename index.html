@@ -1,0 +1,579 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WebGL 3D Menger Sponge Explorer</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #000;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            color: #fff;
+            user-select: none;
+        }
+
+        canvas {
+            display: block;
+            width: 100vw;
+            height: 100vh;
+        }
+
+        /* Overlay for Pointer Lock */
+        #blocker {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0, 0, 0, 0.7);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 100;
+        }
+
+        #instructions {
+            text-align: center;
+            cursor: pointer;
+        }
+
+        #instructions h1 {
+            font-size: 48px;
+            margin-bottom: 10px;
+            text-shadow: 0 2px 10px rgba(0,0,0,0.5);
+        }
+
+        #instructions p {
+            font-size: 20px;
+            color: #ccc;
+        }
+
+        /* UI Panels */
+        .panel {
+            position: absolute;
+            background: rgba(15, 15, 20, 0.85);
+            backdrop-filter: blur(8px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 12px;
+            padding: 20px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+            z-index: 110; 
+        }
+
+        /* Left Sidebar: Controls */
+        #controls-sidebar {
+            bottom: 20px;
+            left: 20px;
+            min-width: 220px;
+        }
+
+        #controls-sidebar h2 {
+            margin: 0 0 15px 0;
+            font-size: 18px;
+            color: #4da8da;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        .control-item {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 8px;
+            font-size: 14px;
+        }
+
+        .key {
+            background: rgba(255, 255, 255, 0.2);
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-weight: bold;
+            font-family: monospace;
+            color: #fff;
+        }
+
+        /* Right Sidebar: Settings */
+        #settings-sidebar {
+            top: 20px;
+            right: 20px;
+            width: 300px;
+            max-height: 90vh;
+            overflow-y: auto;
+        }
+
+        #settings-sidebar h2 {
+            margin: 0 0 15px 0;
+            font-size: 18px;
+            color: #4da8da;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        .setting-group {
+            margin-bottom: 20px;
+            padding-bottom: 15px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .setting-group:last-child {
+            border-bottom: none;
+            margin-bottom: 0;
+            padding-bottom: 0;
+        }
+
+        label {
+            display: block;
+            margin-bottom: 8px;
+            font-size: 14px;
+            font-weight: 500;
+        }
+
+        input[type="range"] {
+            width: 100%;
+            cursor: pointer;
+        }
+
+        input[type="file"] {
+            width: 100%;
+            font-size: 12px;
+            background: rgba(0,0,0,0.3);
+            padding: 5px;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+
+        .warning {
+            color: #ff4d4d;
+            font-size: 12px;
+            margin-top: 5px;
+            line-height: 1.4;
+            display: block;
+            background: rgba(255, 77, 77, 0.1);
+            padding: 8px;
+            border-radius: 6px;
+            border-left: 3px solid #ff4d4d;
+        }
+
+        .status-badge {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            background: rgba(15, 15, 20, 0.85);
+            padding: 8px 16px;
+            border-radius: 20px;
+            font-size: 14px;
+            font-weight: bold;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            color: #4da8da;
+            z-index: 110;
+        }
+
+        /* Color inputs */
+        input[type="color"] {
+            background: transparent;
+            border: 1px solid rgba(255,255,255,0.2);
+            border-radius: 4px;
+            cursor: pointer;
+            height: 24px;
+            width: 50px;
+            padding: 0;
+        }
+
+        /* Scrollbar styling for settings */
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: rgba(0,0,0,0.1); }
+        ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.3); border-radius: 3px; }
+        ::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.5); }
+    </style>
+    
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+</head>
+<body>
+
+    <div id="mode-status" class="status-badge">Mode: FLY</div>
+
+    <!-- Controls Sidebar -->
+    <div id="controls-sidebar" class="panel">
+        <h2>Controls</h2>
+        <div class="control-item"><span>Move Forward</span> <span class="key">W</span></div>
+        <div class="control-item"><span>Move Backward</span> <span class="key">S</span></div>
+        <div class="control-item"><span>Move Left</span> <span class="key">A</span></div>
+        <div class="control-item"><span>Move Right</span> <span class="key">D</span></div>
+        <div class="control-item"><span>Look Around</span> <span class="key">Mouse</span></div>
+        <div class="control-item"><span>Up (Fly Mode)</span> <span class="key">Space</span></div>
+        <div class="control-item"><span>Down (Fly Mode)</span> <span class="key">Shift</span></div>
+        <div class="control-item"><span>Jump (Walk Mode)</span> <span class="key">Space</span></div>
+        <hr style="border-color: rgba(255,255,255,0.1); margin: 15px 0;">
+        <div class="control-item"><span>Toggle Walk/Fly</span> <span class="key">V</span></div>
+        <div class="control-item"><span>Toggle Flashlight</span> <span class="key">F</span></div>
+        <div class="control-item"><span>Unlock Mouse</span> <span class="key">TAB</span></div>
+    </div>
+
+    <!-- Settings Sidebar -->
+    <div id="settings-sidebar" class="panel">
+        <h2>Sponge Settings</h2>
+        
+        <div class="setting-group">
+            <label for="cuts-slider">Cuts (Iterations): <span id="cuts-value">2</span></label>
+            <input type="range" id="cuts-slider" min="0" max="4" value="2">
+            <div class="warning">
+                <strong>Warning:</strong> Increasing cuts exponentially increases geometry. Level 4 uses 160,000 cubes. Higher levels may heavily impact performance!
+            </div>
+        </div>
+
+        <div class="setting-group">
+            <label>Color Map (Albedo)</label>
+            <input type="file" id="tex-color" accept="image/*">
+        </div>
+
+        <div class="setting-group">
+            <label>Normal/Bump Map (SSBump)</label>
+            <input type="file" id="tex-normal" accept="image/*">
+            <small style="color:#aaa; font-size:11px; display:block; margin-top:4px;">* Standard Normal/Bump maps supported. SSBump logic approximated.</small>
+        </div>
+
+        <div class="setting-group">
+            <label>Specular / Metalness Map</label>
+            <input type="file" id="tex-specular" accept="image/*">
+        </div>
+
+        <div class="setting-group">
+            <label>Roughness Map</label>
+            <input type="file" id="tex-roughness" accept="image/*">
+        </div>
+
+        <div class="setting-group">
+            <label>Displacement Map</label>
+            <input type="file" id="tex-displacement" accept="image/*">
+            <small style="color:#aaa; font-size:11px; display:block; margin-top:4px;">* Requires high vertex count. Best used with low Cuts (0-1).</small>
+        </div>
+
+        <div class="setting-group">
+            <label>Lighting Colors</label>
+            <div style="display: flex; justify-content: space-between; margin-bottom: 8px; align-items: center;">
+                <label style="font-size: 13px; margin: 0;">Sun Color</label>
+                <input type="color" id="col-sun" value="#fff0dd">
+            </div>
+            <div style="display: flex; justify-content: space-between; margin-bottom: 8px; align-items: center;">
+                <label style="font-size: 13px; margin: 0;">Ambient Shade</label>
+                <input type="color" id="col-ambient" value="#ffffff">
+            </div>
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+                <label style="font-size: 13px; margin: 0;">Flashlight</label>
+                <input type="color" id="col-flash" value="#ffffff">
+            </div>
+        </div>
+    </div>
+
+    <!-- Blocker Overlay -->
+    <div id="blocker">
+        <div id="instructions">
+            <h1>Menger Sponge Explorer</h1>
+            <p>Click here to Start / Resume</p>
+            <p style="font-size: 16px; margin-top: 15px; color: #888;">Press <strong>TAB</strong> or <strong>ESC</strong> to unlock mouse and use settings.</p>
+        </div>
+    </div>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
+
+        // --- Core Setup ---
+        let camera, scene, renderer, controls;
+        let spongeMesh;
+        let flashlight, flashlightTarget;
+        let ambientLight, dirLight, dirLight2;
+        
+        let moveForward = false;
+        let moveBackward = false;
+        let moveLeft = false;
+        let moveRight = false;
+        let moveUp = false;
+        let moveDown = false;
+        
+        let isWalking = false;
+        let isFlashlightOn = false;
+        let currentCuts = 2;
+        
+        const velocity = new THREE.Vector3();
+        const direction = new THREE.Vector3();
+        const speedMultiplier = 400.0;
+        
+        const GRAVITY = 850.0;
+        const JUMP_FORCE = 300.0;
+        const FLOOR_Y = -148.0; 
+        let canJump = false;
+
+        let mouseX = 0;
+        let mouseY = 0;
+
+        let prevTime = performance.now();
+
+        const textureLoader = new THREE.TextureLoader();
+        const spongeMaterial = new THREE.MeshStandardMaterial({
+            color: 0xaaaaaa,
+            roughness: 0.7,
+            metalness: 0.2,
+        });
+
+        init();
+        animate();
+
+        function init() {
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x050508);
+            scene.fog = new THREE.FogExp2(0x050508, 0.0015);
+
+            camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 2000);
+            camera.position.set(0, 0, 150);
+
+            ambientLight = new THREE.AmbientLight(0xffffff, 0.2);
+            scene.add(ambientLight);
+
+            dirLight = new THREE.DirectionalLight(0xfff0dd, 1.5);
+            dirLight.position.set(100, 200, 50);
+            scene.add(dirLight);
+
+            dirLight2 = new THREE.DirectionalLight(0x4da8da, 0.5);
+            dirLight2.position.set(-100, -50, -100);
+            scene.add(dirLight2);
+
+            flashlight = new THREE.SpotLight(0xffffff, 0, 300, Math.PI / 6, 0.5, 1);
+            flashlightTarget = new THREE.Object3D();
+            
+            camera.add(flashlight);
+            camera.add(flashlightTarget);
+            flashlight.target = flashlightTarget;
+            flashlightTarget.position.set(0, 0, -1);
+            scene.add(camera);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setPixelRatio(window.devicePixelRatio);
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            document.body.appendChild(renderer.domElement);
+
+            controls = new PointerLockControls(camera, document.body);
+
+            const blocker = document.getElementById('blocker');
+            const instructions = document.getElementById('instructions');
+
+            instructions.addEventListener('click', () => controls.lock());
+            controls.addEventListener('lock', () => blocker.style.display = 'none');
+            controls.addEventListener('unlock', () => blocker.style.display = 'flex');
+
+            document.addEventListener('keydown', onKeyDown);
+            document.addEventListener('keyup', onKeyUp);
+
+            document.addEventListener('mousemove', (event) => {
+                if (!controls.isLocked) {
+                    mouseX = (event.clientX / window.innerWidth) * 2 - 1;
+                    mouseY = -(event.clientY / window.innerHeight) * 2 + 1;
+                }
+            });
+
+            document.addEventListener('mouseleave', () => {
+                if (!controls.isLocked) {
+                    mouseX = 0;
+                    mouseY = 0;
+                }
+            });
+
+            window.addEventListener('resize', onWindowResize);
+            buildMengerSponge();
+            setupUI();
+        }
+
+        function buildMengerSponge() {
+            if (spongeMesh) {
+                scene.remove(spongeMesh);
+                spongeMesh.geometry.dispose();
+                spongeMesh.dispose();
+            }
+
+            const spongeSize = 300;
+            const instances = [];
+
+            function subdivide(x, y, z, size, level) {
+                if (level === 0) {
+                    instances.push({ x, y, z, size });
+                    return;
+                }
+                const newSize = size / 3;
+                for (let i = -1; i <= 1; i++) {
+                    for (let j = -1; j <= 1; j++) {
+                        for (let k = -1; k <= 1; k++) {
+                            if (Math.abs(i) + Math.abs(j) + Math.abs(k) >= 2) {
+                                subdivide(x + i * newSize, y + j * newSize, z + k * newSize, newSize, level - 1);
+                            }
+                        }
+                    }
+                }
+            }
+
+            subdivide(0, 0, 0, spongeSize, currentCuts);
+
+            const segments = spongeMaterial.displacementMap && currentCuts <= 1 ? 16 : 1;
+            const geometry = new THREE.BoxGeometry(1, 1, 1, segments, segments, segments);
+            spongeMesh = new THREE.InstancedMesh(geometry, spongeMaterial, instances.length);
+            
+            const dummy = new THREE.Object3D();
+            instances.forEach((inst, index) => {
+                dummy.position.set(inst.x, inst.y, inst.z);
+                dummy.scale.set(inst.size, inst.size, inst.size);
+                dummy.updateMatrix();
+                spongeMesh.setMatrixAt(index, dummy.matrix);
+            });
+
+            scene.add(spongeMesh);
+        }
+
+        function onKeyDown(event) {
+            switch (event.code) {
+                case 'KeyW': moveForward = true; break;
+                case 'KeyA': moveLeft = true; break;
+                case 'KeyS': moveBackward = true; break;
+                case 'KeyD': moveRight = true; break;
+                case 'Space':
+                    if (isWalking) { if (canJump) velocity.y = JUMP_FORCE; } 
+                    else { moveUp = true; }
+                    break;
+                case 'ShiftLeft': if (!isWalking) moveDown = true; break;
+                case 'KeyV':
+                    isWalking = !isWalking;
+                    document.getElementById('mode-status').innerText = `Mode: ${isWalking ? 'WALK' : 'FLY'}`;
+                    document.getElementById('mode-status').style.color = isWalking ? '#50C878' : '#4da8da';
+                    velocity.set(0,0,0);
+                    break;
+                case 'KeyF':
+                    isFlashlightOn = !isFlashlightOn;
+                    flashlight.intensity = isFlashlightOn ? 1000 : 0; 
+                    break;
+                case 'Tab':
+                    event.preventDefault();
+                    document.exitPointerLock();
+                    break;
+            }
+        }
+
+        function onKeyUp(event) {
+            switch (event.code) {
+                case 'KeyW': moveForward = false; break;
+                case 'KeyA': moveLeft = false; break;
+                case 'KeyS': moveBackward = false; break;
+                case 'KeyD': moveRight = false; break;
+                case 'Space': moveUp = false; break;
+                case 'ShiftLeft': moveDown = false; break;
+            }
+        }
+
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        function handleTextureUpload(inputId, mapType) {
+            document.getElementById(inputId).addEventListener('change', function(e) {
+                const file = e.target.files[0];
+                if (file) {
+                    const url = URL.createObjectURL(file);
+                    textureLoader.load(url, (texture) => {
+                        texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+                        spongeMaterial[mapType] = texture;
+                        if (mapType === 'displacementMap') {
+                            spongeMaterial.displacementScale = 2.0; 
+                            if (currentCuts <= 1) buildMengerSponge(); 
+                        }
+                        if (mapType === 'normalMap') spongeMaterial.normalScale.set(1.5, 1.5);
+                        spongeMaterial.needsUpdate = true;
+                    });
+                }
+            });
+        }
+
+        function setupUI() {
+            const cutsSlider = document.getElementById('cuts-slider');
+            const cutsValue = document.getElementById('cuts-value');
+
+            cutsSlider.addEventListener('input', (e) => { cutsValue.innerText = e.target.value; });
+            cutsSlider.addEventListener('change', (e) => {
+                const val = parseInt(e.target.value);
+                if (val !== currentCuts) {
+                    currentCuts = val;
+                    buildMengerSponge();
+                }
+            });
+
+            handleTextureUpload('tex-color', 'map');
+            handleTextureUpload('tex-normal', 'normalMap');
+            handleTextureUpload('tex-specular', 'metalnessMap');
+            handleTextureUpload('tex-roughness', 'roughnessMap');
+            handleTextureUpload('tex-displacement', 'displacementMap');
+
+            document.getElementById('col-sun').addEventListener('input', (e) => dirLight.color.set(e.target.value));
+            document.getElementById('col-ambient').addEventListener('input', (e) => ambientLight.color.set(e.target.value));
+            document.getElementById('col-flash').addEventListener('input', (e) => flashlight.color.set(e.target.value));
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const time = performance.now();
+            const delta = (time - prevTime) / 1000;
+
+            if (controls.isLocked) {
+                mouseX += (0 - mouseX) * 0.1;
+                mouseY += (0 - mouseY) * 0.1;
+            }
+            flashlightTarget.position.set(mouseX * 100, mouseY * 100, -100);
+
+            if (controls.isLocked) {
+                velocity.x -= velocity.x * 10.0 * delta;
+                velocity.z -= velocity.z * 10.0 * delta;
+                if (!isWalking) velocity.y -= velocity.y * 10.0 * delta;
+
+                direction.z = Number(moveForward) - Number(moveBackward);
+                direction.x = Number(moveRight) - Number(moveLeft);
+                direction.normalize();
+
+                const appliedSpeed = speedMultiplier * delta;
+
+                if (isWalking) {
+                    velocity.y -= GRAVITY * delta;
+                    if (moveForward || moveBackward) velocity.z -= direction.z * appliedSpeed;
+                    if (moveLeft || moveRight) velocity.x -= direction.x * appliedSpeed;
+
+                    controls.moveRight(-velocity.x * delta);
+                    controls.moveForward(-velocity.z * delta);
+                    camera.position.y += (velocity.y * delta);
+
+                    if (camera.position.y < FLOOR_Y) {
+                        camera.position.y = FLOOR_Y;
+                        velocity.y = 0;
+                        canJump = true;
+                    } else {
+                        canJump = false;
+                    }
+                } else {
+                    if (moveForward || moveBackward) velocity.z -= direction.z * appliedSpeed;
+                    if (moveLeft || moveRight) velocity.x -= direction.x * appliedSpeed;
+                    if (moveUp) velocity.y += appliedSpeed;
+                    if (moveDown) velocity.y -= appliedSpeed;
+
+                    controls.moveRight(-velocity.x * delta);
+                    controls.moveForward(-velocity.z * delta);
+                    camera.position.y += (velocity.y * delta);
+                }
+            }
+            prevTime = time;
+            renderer.render(scene, camera);
+        }
+    </script>
+</body>
+</html>
